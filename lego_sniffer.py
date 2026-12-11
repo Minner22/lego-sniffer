@@ -17,6 +17,7 @@ Użycie:
     python3 lego_sniffer.py --test   # testowe powiadomienie z aktualnymi cenami
 """
 
+import base64
 import json
 import os
 import re
@@ -243,13 +244,38 @@ def _send_whatsapp(text, title):
         warn("CallMeBot nie potwierdził przyjęcia wiadomości (brak 'queued') - może nie dotrzeć.")
 
 
-def _send_ntfy(text, title):
+_NTFY_TOPIC_RE = re.compile(r"[-_A-Za-z0-9]{1,64}")
+
+
+def ntfy_topic():
+    """NTFY_TOPIC zgodny z zasadami ntfy: 1-64 znaki, tylko litery (bez
+    polskich), cyfry, '-' i '_'. Komunikaty nie zawierają samej nazwy, bo
+    temat działa jak hasło."""
     topic = require_env("NTFY_TOPIC")
+    if not _NTFY_TOPIC_RE.fullmatch(topic):
+        problems = []
+        if len(topic) > 64:
+            problems.append(f"ma {len(topic)} znaków, maksimum to 64")
+        if re.search(r"[^-_A-Za-z0-9]", topic):
+            problems.append("zawiera niedozwolone znaki (dozwolone: litery bez polskich znaków, cyfry, - i _)")
+        raise NotifyError(f"Nieprawidłowy NTFY_TOPIC: {'; '.join(problems)}.")
+    return topic
+
+
+def _header_utf8(value):
+    """Nagłówki HTTP idą w latin-1, a ntfy oczekuje UTF-8. Tekst spoza ASCII
+    (np. polskie litery) kodujemy wg RFC 2047, co ntfy rozumie."""
+    if value.isascii():
+        return value
+    return f"=?UTF-8?B?{base64.b64encode(value.encode('utf-8')).decode('ascii')}?="
+
+
+def _send_ntfy(text, title):
+    topic = ntfy_topic()
     req = urllib.request.Request(
         f"https://ntfy.sh/{topic}",
         data=text.encode("utf-8"),
-        # Nagłówki HTTP idą w latin-1: "ó" przejdzie, "ł" czy "ę" już nie.
-        headers={**HEADERS, "Title": title, "Priority": "high", "Tags": "moneybag"},
+        headers={**HEADERS, "Title": _header_utf8(title), "Priority": "high", "Tags": "moneybag"},
         method="POST",
     )
     urllib.request.urlopen(req, timeout=20).read()
@@ -386,8 +412,7 @@ def check(state, watchlist=None):
     try:
         if alerts:
             n = len(alerts)
-            # Tytuł ntfy idzie w nagłówku HTTP (latin-1), więc bez nazwy zestawu.
-            title = f"LEGO {alerts[0][0].number}" if n == 1 else f"LEGO: {n} {zestawy(n)}"
+            title = f"LEGO {alerts[0][0].label}" if n == 1 else f"LEGO: {n} {zestawy(n)}"
             delivered = False
             try:
                 notify(alert_message(alerts), title=title)
@@ -432,6 +457,14 @@ def run_once():
 
 
 def main():
+    if "ntfy" in NOTIFY_METHODS:
+        # Tylko ostrzeżenie: zły temat ntfy nie powinien blokować sprawdzania
+        # cen ani pozostałych kanałów (przy wysyłce i tak będzie błąd).
+        try:
+            ntfy_topic()
+        except NotifyError as e:
+            warn(str(e))
+
     if "--test" in sys.argv:
         try:
             send_test()

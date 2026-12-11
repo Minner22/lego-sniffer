@@ -68,7 +68,9 @@ Zwykle dochodzą w kilka sekund (CallMeBot potrafi się opóźniać).
 
 1. Zainstaluj aplikację **ntfy** (Android / iOS) i zasubskrybuj temat o **długiej, losowej
    nazwie**, np. `lego-x7k2p9q4m1`. Nazwa działa jak hasło: kto ją zna, może czytać
-   i wysyłać powiadomienia.
+   i wysyłać powiadomienia. Zasady ntfy: maksymalnie 64 znaki, tylko litery bez polskich
+   znaków, cyfry, `-` i `_`. Losową nazwę wygenerujesz np. tak:
+   `python -c "import secrets; print('lego-' + secrets.token_urlsafe(15))"`
 2. Dodaj secret `NTFY_TOPIC` z tą nazwą.
 3. Ustaw zmienną `NOTIFY_METHOD`:
    - `ntfy` – tylko ntfy,
