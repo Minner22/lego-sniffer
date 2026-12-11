@@ -61,9 +61,26 @@ z opcjonalną nazwą w `SET_NAME`.
 Bez nich wraca domyślny zestaw 76454 z progiem 750 zł. Stary `state.json` jest
 automatycznie przenoszony do nowego formatu.
 
-Jeśli wolisz powiadomienia push zamiast WhatsAppa, zainstaluj aplikację ntfy, zasubskrybuj
-w niej temat o unikalnej nazwie, dodaj secret `NTFY_TOPIC` z tą nazwą i zmienną
-`NOTIFY_METHOD` = `ntfy`.
+## Powiadomienia push przez ntfy (zamiast albo obok WhatsAppa)
+
+[ntfy](https://ntfy.sh) to darmowe powiadomienia push na telefon, bez konta i klucza API.
+Zwykle dochodzą w kilka sekund (CallMeBot potrafi się opóźniać).
+
+1. Zainstaluj aplikację **ntfy** (Android / iOS) i zasubskrybuj temat o **długiej, losowej
+   nazwie**, np. `lego-x7k2p9q4m1`. Nazwa działa jak hasło: kto ją zna, może czytać
+   i wysyłać powiadomienia.
+2. Dodaj secret `NTFY_TOPIC` z tą nazwą.
+3. Ustaw zmienną `NOTIFY_METHOD`:
+   - `ntfy` – tylko ntfy,
+   - `whatsapp,ntfy` – oba kanały naraz,
+   - `whatsapp` (albo brak zmiennej) – tylko WhatsApp, jak dotąd.
+
+Ten sam temat może subskrybować kilka osób na swoich telefonach – każda dostanie każde
+powiadomienie. Żeby kogoś odciąć, zmień nazwę tematu w `NTFY_TOPIC`.
+
+Przy kilku kanałach awaria jednego nie blokuje pozostałych. Jeśli choć jeden zadziała,
+alert uznaje się za wysłany (bez duplikatów w kolejnych runach), ale workflow oznaczy się
+na czerwono, żeby było widać, że któryś kanał wymaga uwagi.
 
 ## Warto wiedzieć
 

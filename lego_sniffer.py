@@ -129,13 +129,29 @@ def load_watchlist():
     )]
 
 
+KNOWN_METHODS = ("whatsapp", "ntfy")
+
+
+def load_notify_methods():
+    """NOTIFY_METHOD: jedna metoda albo kilka, oddzielonych przecinkiem/spacją."""
+    raw = (os.getenv("NOTIFY_METHOD") or "whatsapp").lower()
+    methods = list(dict.fromkeys(m for m in re.split(r"[\s,;+]+", raw) if m))
+    unknown = [m for m in methods if m not in KNOWN_METHODS]
+    if unknown or not methods:
+        sys.exit(
+            f"Nieprawidłowa wartość NOTIFY_METHOD={raw!r}: dozwolone {', '.join(KNOWN_METHODS)}"
+            " (można kilka, np. whatsapp,ntfy)."
+        )
+    return methods
+
+
 # ====== KONFIGURACJA ======
 # Na GitHubie zmieniasz ją w Settings → Secrets and variables → Actions →
 # Variables (WATCHLIST albo SET_NUMBER + THRESHOLD + SET_NAME), bez ruszania kodu.
 WATCHLIST = load_watchlist()
 INTERVAL_SECONDS = 5 * 60                              # tylko dla trybu pętli
 REQUEST_DELAY_SECONDS = 1                              # przerwa między zapytaniami do API
-NOTIFY_METHOD = os.getenv("NOTIFY_METHOD", "whatsapp")  # "whatsapp" albo "ntfy"
+NOTIFY_METHODS = load_notify_methods()                  # np. "whatsapp", "ntfy", "whatsapp,ntfy"
 STATE_FILE = os.getenv(
     "STATE_FILE",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json"),
@@ -147,7 +163,9 @@ HEADERS = {"User-Agent": "lego-price-sniffer/1.2"}
 
 
 class NotifyError(Exception):
-    pass
+    def __init__(self, msg, delivered=False):
+        super().__init__(msg)
+        self.delivered = delivered  # czy wiadomość poszła choć jednym kanałem
 
 
 def log(msg):
@@ -212,39 +230,54 @@ def _callmebot_summary(resp, phone, apikey, head=100, tail=250):
     return f"{text[:head]} … {text[-tail:]}"
 
 
+def _send_whatsapp(text, title):
+    phone = require_env("WHATSAPP_PHONE")
+    apikey = require_env("CALLMEBOT_APIKEY")
+    params = urllib.parse.urlencode({"phone": phone, "text": text, "apikey": apikey})
+    resp = http_get(f"https://api.callmebot.com/whatsapp.php?{params}", timeout=30)
+    log(f"Odpowiedź CallMeBot: {_callmebot_summary(resp, phone, apikey)}")
+    low = resp.lower()
+    if "error" in low and "queued" not in low:
+        raise NotifyError("CallMeBot odrzucił wiadomość (sprawdź numer i apikey w Secrets).")
+    if "queued" not in low:
+        warn("CallMeBot nie potwierdził przyjęcia wiadomości (brak 'queued') - może nie dotrzeć.")
+
+
+def _send_ntfy(text, title):
+    topic = require_env("NTFY_TOPIC")
+    req = urllib.request.Request(
+        f"https://ntfy.sh/{topic}",
+        data=text.encode("utf-8"),
+        # Nagłówki HTTP idą w latin-1: "ó" przejdzie, "ł" czy "ę" już nie.
+        headers={**HEADERS, "Title": title, "Priority": "high", "Tags": "moneybag"},
+        method="POST",
+    )
+    urllib.request.urlopen(req, timeout=20).read()
+
+
+SENDERS = {"whatsapp": _send_whatsapp, "ntfy": _send_ntfy}
+
+
 def notify(text, title="LEGO"):
+    """Wysyła wiadomość każdym kanałem z NOTIFY_METHODS. Awaria jednego kanału
+    nie blokuje pozostałych. Gdy coś się nie uda, rzuca NotifyError z
+    delivered=True, jeśli przynajmniej jeden kanał zadziałał."""
     # Uwaga: komunikaty błędów celowo NIE zawierają URL-a ani odpowiedzi
-    # serwera, bo mogłyby ujawnić numer telefonu lub apikey w logach.
-    try:
-        if NOTIFY_METHOD == "whatsapp":
-            phone = require_env("WHATSAPP_PHONE")
-            apikey = require_env("CALLMEBOT_APIKEY")
-            params = urllib.parse.urlencode({"phone": phone, "text": text, "apikey": apikey})
-            resp = http_get(f"https://api.callmebot.com/whatsapp.php?{params}", timeout=30)
-            summary = _callmebot_summary(resp, phone, apikey)
-            log(f"Odpowiedź CallMeBot: {summary}")
-            low = resp.lower()
-            if "error" in low and "queued" not in low:
-                raise NotifyError("CallMeBot odrzucił wiadomość (sprawdź numer i apikey w Secrets).")
-            if "queued" not in low:
-                warn("CallMeBot nie potwierdził przyjęcia wiadomości (brak 'queued') - może nie dotrzeć.")
-        elif NOTIFY_METHOD == "ntfy":
-            topic = require_env("NTFY_TOPIC")
-            req = urllib.request.Request(
-                f"https://ntfy.sh/{topic}",
-                data=text.encode("utf-8"),
-                # Nagłówki HTTP idą w latin-1: "ó" przejdzie, "ł" czy "ę" już nie.
-                headers={**HEADERS, "Title": title, "Priority": "high", "Tags": "moneybag"},
-                method="POST",
-            )
-            urllib.request.urlopen(req, timeout=20).read()
+    # serwera, bo mogłyby ujawnić numer telefonu, apikey albo temat ntfy.
+    errors = []
+    delivered = False
+    for method in NOTIFY_METHODS:
+        try:
+            SENDERS[method](text, title)
+        except NotifyError as e:
+            errors.append(f"{method}: {e}")
+        except Exception as e:
+            errors.append(f"{method}: nie udało się wysłać powiadomienia ({type(e).__name__}).")
         else:
-            raise NotifyError(f"Nieznana metoda powiadomień: {NOTIFY_METHOD}")
-    except NotifyError:
-        raise
-    except Exception as e:
-        raise NotifyError(f"Nie udało się wysłać powiadomienia ({type(e).__name__}).") from None
-    log(f"Wysłano powiadomienie ({NOTIFY_METHOD}).")
+            delivered = True
+            log(f"Wysłano powiadomienie ({method}).")
+    if errors:
+        raise NotifyError("; ".join(errors), delivered=delivered)
 
 
 # ---------- stan ----------
@@ -355,10 +388,20 @@ def check(state, watchlist=None):
             n = len(alerts)
             # Tytuł ntfy idzie w nagłówku HTTP (latin-1), więc bez nazwy zestawu.
             title = f"LEGO {alerts[0][0].number}" if n == 1 else f"LEGO: {n} {zestawy(n)}"
-            notify(alert_message(alerts), title=title)
-            for item, price in alerts:
-                state[str(item.number)]["last_notified_price"] = price
-            changed = True
+            delivered = False
+            try:
+                notify(alert_message(alerts), title=title)
+                delivered = True
+            except NotifyError as e:
+                # Gdy choć jeden kanał zadziałał, alert liczy się jako wysłany -
+                # inaczej działający kanał dostawałby duplikaty przy każdym runie.
+                delivered = e.delivered
+                raise
+            finally:
+                if delivered:
+                    for item, price in alerts:
+                        state[str(item.number)]["last_notified_price"] = price
+                    changed = True
     finally:
         # Zapisz to, co już wiadomo (np. ponowne uzbrojenie alertów), nawet gdy
         # wysyłka się nie udała. Niewysłane alerty zostaną ponowione.
