@@ -1,0 +1,14 @@
+{
+  "76454": {
+    "threshold": 750.0,
+    "last_notified_price": null
+  },
+  "76473": {
+    "threshold": 750.0,
+    "last_notified_price": null
+  },
+  "76466": {
+    "threshold": 500.0,
+    "last_notified_price": null
+  }
+}
