@@ -1,7 +1,8 @@
 # LEGO price sniffer
 
-Co 5 minut sprawdza cenę zestawu LEGO **76454** w [api.promoklocki.pl](https://api.promoklocki.pl/docs)
-i wysyła WhatsAppa, gdy spadnie poniżej **750 zł**. Działa na GitHub Actions.
+Co 5 minut sprawdza ceny **do 10 zestawów LEGO** w [api.promoklocki.pl](https://api.promoklocki.pl/docs)
+i wysyła WhatsAppa, gdy któryś spadnie poniżej **swojego progu**. Domyślnie śledzi zestaw
+**76454** z progiem **750 zł**. Działa na GitHub Actions.
 
 Numer telefonu i klucz API są przechowywane w **GitHub Secrets**: nie ma ich w kodzie,
 a GitHub maskuje je w logach (`***`).
@@ -18,25 +19,47 @@ a GitHub maskuje je w logach (`***`).
    - `WHATSAPP_PHONE`, np. `+48123456789`
    - `CALLMEBOT_APIKEY`, klucz od bota
 4. **Test:** w zakładce *Actions → LEGO price sniffer → Run workflow* zaznacz „Wyślij testowe
-   powiadomienie” i uruchom. Powinien przyjść WhatsApp z aktualną ceną.
+   powiadomienie” i uruchom. Powinien przyjść WhatsApp z aktualnymi cenami.
 
 Od tej chwili workflow uruchamia się sam co około 5 minut.
 
-## Zmiana progu ceny lub numeru zestawu
+## Lista śledzonych zestawów i progi
 
 Kodu nie trzeba ruszać.
 
 1. W repo wejdź w *Settings → Secrets and variables → Actions* i przełącz na zakładkę **Variables**.
-2. Kliknij **New repository variable** i dodaj:
-   - `THRESHOLD`, czyli próg w zł, np. `700` albo `649,99`
-   - `SET_NUMBER`, czyli numer zestawu, np. `10316`
-3. Żeby zmienić wartość później, kliknij ołówek przy zmiennej. Jeśli ją usuniesz, wróci
-   domyślna wartość (750 zł, zestaw 76454).
+2. Kliknij **New repository variable** i dodaj zmienną `WATCHLIST`, np.:
 
-Zmiana obowiązuje od najbliższego uruchomienia. Po zmianie progu lub zestawu skrypt
-„zapomina” poprzednie alerty, więc nie przegapisz powiadomienia. Żeby od razu sprawdzić
-nowe ustawienia, uruchom workflow ręcznie z opcją testową (*Actions → Run workflow*).
-Wiadomość pokaże cenę nowego zestawu.
+   ```
+   76454:750:Kamień Nieskończoności, 10316:1500, 42115:1899,99:Lamborghini Sián
+   ```
+
+   - każda pozycja to `numer:próg` (próg w zł, może być `649,99` albo `750 zł`),
+   - opcjonalnie po drugim dwukropku nazwa zestawu, która pojawi się w powiadomieniach
+     (`🧱 LEGO 76454 Kamień Nieskończoności za 709.00 zł!`); nazwa nie może zawierać dwukropka,
+   - pozycje oddzielasz przecinkiem, średnikiem albo nową linią,
+   - **maksymalnie 10 zestawów**, każdy numer tylko raz.
+3. Żeby zmienić listę później, kliknij ołówek przy zmiennej.
+
+Błędna lista (11+ pozycji, brak progu, próg ≤ 0, powtórzony numer) zatrzymuje workflow
+z komunikatem wskazującym wadliwą pozycję.
+
+Zmiana obowiązuje od najbliższego uruchomienia. Każdy zestaw ma własny stan alertu: zmiana
+progu jednego zestawu „zapomina” tylko jego poprzednie alerty, a zestaw usunięty z listy
+znika ze `state.json`. Żeby od razu sprawdzić nowe ustawienia, uruchom workflow ręcznie
+z opcją testową (*Actions → Run workflow*). Przyjdzie jedna wiadomość z cenami wszystkich
+zestawów.
+
+Gdy w jednym sprawdzeniu kilka zestawów spadnie poniżej progu, dostaniesz **jedną zbiorczą
+wiadomość** zamiast kilku.
+
+### Jeden zestaw (stary sposób)
+
+Gdy `WATCHLIST` jest puste albo nie istnieje, skrypt działa jak wcześniej i śledzi jeden
+zestaw ze zmiennych `SET_NUMBER` (np. `10316`) i `THRESHOLD` (np. `700` albo `649,99`),
+z opcjonalną nazwą w `SET_NAME`.
+Bez nich wraca domyślny zestaw 76454 z progiem 750 zł. Stary `state.json` jest
+automatycznie przenoszony do nowego formatu.
 
 Jeśli wolisz powiadomienia push zamiast WhatsAppa, zainstaluj aplikację ntfy, zasubskrybuj
 w niej temat o unikalnej nazwie, dodaj secret `NTFY_TOPIC` z tą nazwą i zmienną
@@ -50,6 +73,7 @@ w niej temat o unikalnej nazwie, dodaj secret `NTFY_TOPIC` z tą nazwą i zmienn
 - GitHub uruchamia zaplanowane workflow z opóźnieniem, często kilkunastominutowym.
 - **GitHub wyłącza harmonogram po 60 dniach bez aktywności w repo** i wcześniej wysyła o tym
   maila. Wtedy wystarczy kliknąć „Enable workflow” w zakładce Actions.
-- Chwilowa awaria API promoklocki kończy się tylko ostrzeżeniem w logu. Workflow oznaczy
-  się na czerwono (i dostaniesz maila) dopiero wtedy, gdy nie da się wysłać powiadomienia.
+- Chwilowa awaria API promoklocki kończy się tylko ostrzeżeniem w logu, a problem z jednym
+  zestawem nie blokuje sprawdzenia pozostałych. Workflow oznaczy się na czerwono (i dostaniesz
+  maila) dopiero wtedy, gdy nie da się wysłać powiadomienia albo lista `WATCHLIST` jest błędna.
 - Wyłączenie: *Actions → LEGO price sniffer → ⋯ → Disable workflow*.
