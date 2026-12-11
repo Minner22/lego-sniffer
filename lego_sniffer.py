@@ -196,20 +196,34 @@ def require_env(name):
     return value
 
 
+def _callmebot_summary(resp, phone, apikey, limit=300):
+    """Skrót odpowiedzi CallMeBot do logu: bez HTML-a, numeru telefonu i apikey."""
+    text = re.sub(r"<(script|style)\b.*?</\1>", " ", resp, flags=re.S | re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    for secret in sorted({phone, phone.lstrip("+"), apikey}, key=len, reverse=True):
+        if secret:
+            text = text.replace(secret, "***")
+    text = re.sub(r"\+?\d(?:[\s.-]?\d){5,}", "***", text)  # numer w innym zapisie, np. ze spacjami
+    text = " ".join(text.split())
+    return text[:limit] + ("…" if len(text) > limit else "")
+
+
 def notify(text, title="LEGO"):
     # Uwaga: komunikaty błędów celowo NIE zawierają URL-a ani odpowiedzi
     # serwera, bo mogłyby ujawnić numer telefonu lub apikey w logach.
     try:
         if NOTIFY_METHOD == "whatsapp":
-            params = urllib.parse.urlencode({
-                "phone": require_env("WHATSAPP_PHONE"),
-                "text": text,
-                "apikey": require_env("CALLMEBOT_APIKEY"),
-            })
+            phone = require_env("WHATSAPP_PHONE")
+            apikey = require_env("CALLMEBOT_APIKEY")
+            params = urllib.parse.urlencode({"phone": phone, "text": text, "apikey": apikey})
             resp = http_get(f"https://api.callmebot.com/whatsapp.php?{params}", timeout=30)
+            summary = _callmebot_summary(resp, phone, apikey)
+            log(f"Odpowiedź CallMeBot: {summary}")
             low = resp.lower()
             if "error" in low and "queued" not in low:
                 raise NotifyError("CallMeBot odrzucił wiadomość (sprawdź numer i apikey w Secrets).")
+            if "queued" not in low:
+                warn("CallMeBot nie potwierdził przyjęcia wiadomości (brak 'queued') - może nie dotrzeć.")
         elif NOTIFY_METHOD == "ntfy":
             topic = require_env("NTFY_TOPIC")
             req = urllib.request.Request(
