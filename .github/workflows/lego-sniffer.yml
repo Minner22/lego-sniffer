@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       test:
-        description: "Wyślij testowe powiadomienie z aktualną ceną"
+        description: "Wyślij testowe powiadomienie z aktualnymi cenami"
         type: boolean
         default: false
 
@@ -22,7 +22,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Do 10 zestawów x (do 20 s timeoutu API + 1 s przerwy) + powiadomienie: 5 min to za mało w najgorszym razie.
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
 
@@ -34,6 +35,8 @@ jobs:
           NOTIFY_METHOD: ${{ vars.NOTIFY_METHOD || 'whatsapp' }}
           THRESHOLD: ${{ vars.THRESHOLD || '750' }}
           SET_NUMBER: ${{ vars.SET_NUMBER || '76454' }}
+          SET_NAME: ${{ vars.SET_NAME }}
+          WATCHLIST: ${{ vars.WATCHLIST }}
           STATE_FILE: state.json
         run: python3 lego_sniffer.py ${{ inputs.test && '--test' || '--once' }}
 
