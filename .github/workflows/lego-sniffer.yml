@@ -1,0 +1,48 @@
+name: LEGO price sniffer
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # co 5 minut (GitHub może opóźniać uruchomienia)
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Wyślij testowe powiadomienie z aktualną ceną"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # potrzebne do zapisania state.json w repo
+
+concurrency:
+  group: lego-sniffer
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sprawdź cenę
+        env:
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NOTIFY_METHOD: ${{ vars.NOTIFY_METHOD || 'whatsapp' }}
+          THRESHOLD: ${{ vars.THRESHOLD || '750' }}
+          SET_NUMBER: ${{ vars.SET_NUMBER || '76454' }}
+          STATE_FILE: state.json
+        run: python3 lego_sniffer.py ${{ inputs.test && '--test' || '--once' }}
+
+      - name: Zapisz stan (tylko gdy się zmienił)
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            git commit -m "Aktualizacja stanu alertu cenowego"
+            git push
+          else
+            echo "Stan bez zmian."
+          fi
