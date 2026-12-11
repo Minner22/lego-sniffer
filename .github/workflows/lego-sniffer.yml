@@ -46,3 +46,4 @@ jobs:
           else
             echo "Stan bez zmian."
           fi
+
