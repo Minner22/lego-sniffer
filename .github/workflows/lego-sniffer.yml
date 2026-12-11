@@ -2,7 +2,9 @@ name: LEGO price sniffer
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # co 5 minut (GitHub może opóźniać uruchomienia)
+    # Główny harmonogram: cron-job.org wywołuje workflow_dispatch o :x3 i :x8.
+    # To tylko zapas na wypadek awarii zewnętrznego crona (GitHub może go opóźniać).
+    - cron: "15,45 * * * *"
   workflow_dispatch:
     inputs:
       test:
@@ -46,4 +48,3 @@ jobs:
           else
             echo "Stan bez zmian."
           fi
-
