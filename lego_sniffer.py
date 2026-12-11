@@ -196,8 +196,10 @@ def require_env(name):
     return value
 
 
-def _callmebot_summary(resp, phone, apikey, limit=300):
-    """Skrót odpowiedzi CallMeBot do logu: bez HTML-a, numeru telefonu i apikey."""
+def _callmebot_summary(resp, phone, apikey, head=100, tail=250):
+    """Skrót odpowiedzi CallMeBot do logu: bez HTML-a, numeru telefonu i apikey.
+    CallMeBot powtarza w odpowiedzi całą treść wiadomości, a status (np.
+    "Message queued") jest na końcu - dlatego zostawiamy początek i koniec."""
     text = re.sub(r"<(script|style)\b.*?</\1>", " ", resp, flags=re.S | re.I)
     text = re.sub(r"<[^>]+>", " ", text)
     for secret in sorted({phone, phone.lstrip("+"), apikey}, key=len, reverse=True):
@@ -205,7 +207,9 @@ def _callmebot_summary(resp, phone, apikey, limit=300):
             text = text.replace(secret, "***")
     text = re.sub(r"\+?\d(?:[\s.-]?\d){5,}", "***", text)  # numer w innym zapisie, np. ze spacjami
     text = " ".join(text.split())
-    return text[:limit] + ("…" if len(text) > limit else "")
+    if len(text) <= head + tail:
+        return text
+    return f"{text[:head]} … {text[-tail:]}"
 
 
 def notify(text, title="LEGO"):
